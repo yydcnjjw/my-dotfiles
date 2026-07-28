@@ -1,0 +1,23 @@
+{
+  "desktop-notification": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "$HOME/.local/bin/gemini-notify",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/bin/gemini-notify",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

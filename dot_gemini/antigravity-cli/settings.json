@@ -1,0 +1,6 @@
+{
+  "agentMode": "accept-edits",
+  "artifactReviewPolicy": "agent-decides",
+  "notifications": true,
+  "toolPermission": "always-proceed"
+}
