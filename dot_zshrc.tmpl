@@ -51,23 +51,8 @@ if command -v remote-notify >/dev/null 2>&1; then
 fi
 
 if command -v codex >/dev/null 2>&1; then
-  codex() {
-    local arg
-
-    for arg in "$@"; do
-      case "$arg" in
-        --profile|-p|--profile=*|-p=*)
-          command codex "$@"
-          return
-          ;;
-      esac
-    done
-
-    command codex --profile yydcnjjw "$@"
-  }
-
   codex-remote() {
-    codex --remote unix:// -C "$PWD" "$@"
+    command codex --remote unix:// -C "$PWD" "$@"
   }
 fi
 
