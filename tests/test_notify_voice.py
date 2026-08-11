@@ -229,13 +229,13 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
         )
 
     def test_openai_base_url_and_model_use_defaults(self):
-        self.assertEqual(self.module.openai_base_url({}), "http://10.30.254.33:7777")
-        self.assertEqual(self.module.openai_model({}), "gpt-5.4-mini")
+        self.assertEqual(self.module.openai_base_url({}), "http://localhost:7777")
+        self.assertEqual(self.module.openai_model({}), "gpt-5.6-luna")
 
     def test_openai_chat_completions_url_uses_base_url(self):
         self.assertEqual(
             self.module.openai_chat_completions_url({}),
-            "http://10.30.254.33:7777/v1/chat/completions",
+            "http://localhost:7777/v1/chat/completions",
         )
         self.assertEqual(
             self.module.openai_chat_completions_url({"NOTIFY_VOICE_OPENAI_BASE_URL": "http://example.test/api/"}),
@@ -245,14 +245,14 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
     def test_build_openai_chat_completions_request_contains_model_and_message(self):
         payload = json.loads(
             self.module.build_openai_chat_completions_request(
-                "gpt-5.4-mini",
+                "test-model",
                 "prompt text",
             ).decode("utf-8")
         )
         self.assertEqual(
             payload,
             {
-                "model": "gpt-5.4-mini",
+                "model": "test-model",
                 "messages": [
                     {
                         "role": "user",
@@ -742,7 +742,7 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
 
         urlopen.assert_called_once()
         req = urlopen.call_args.args[0]
-        self.assertEqual(req.full_url, "http://10.30.254.33:7777/v1/chat/completions")
+        self.assertEqual(req.full_url, "http://localhost:7777/v1/chat/completions")
         self.assertEqual(req.get_method(), "POST")
         self.assertEqual(req.get_header("Content-type"), "application/json")
         self.assertEqual(urlopen.call_args.kwargs["timeout"], 15)
@@ -756,8 +756,8 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
                 self.module.polish_cache_key(
                     "summary",
                     "body",
-                    "gpt-5.4-mini",
-                    "http://10.30.254.33:7777",
+                    "gpt-5.6-luna",
+                    "http://localhost:7777",
                     self.module.PROMPT_VERSION,
                 ),
             )
@@ -778,8 +778,8 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
                 self.module.polish_cache_key(
                     "summary",
                     "body",
-                    "gpt-5.4-mini",
-                    "http://10.30.254.33:7777",
+                    "gpt-5.6-luna",
+                    "http://localhost:7777",
                     self.module.PROMPT_VERSION,
                 ),
             )
@@ -829,8 +829,8 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
                 self.module.polish_cache_key(
                     "summary",
                     "body",
-                    "gpt-5.4-mini",
-                    "http://10.30.254.33:7777",
+                    "gpt-5.6-luna",
+                    "http://localhost:7777",
                     self.module.PROMPT_VERSION,
                 ),
             )
@@ -869,7 +869,7 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
 
             log_text = (Path(tmp) / "notify-voice" / "debug.log").read_text(encoding="utf-8")
             self.assertIn("openai chat success", log_text)
-            self.assertIn('model="gpt-5.4-mini"', log_text)
+            self.assertIn('model="gpt-5.6-luna"', log_text)
 
     def test_polish_text_does_not_cache_fallback_after_openai_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -890,8 +890,8 @@ class NotifyVoicePureLogicTest(unittest.TestCase):
                 self.module.polish_cache_key(
                     "summary",
                     "body",
-                    "gpt-5.4-mini",
-                    "http://10.30.254.33:7777",
+                    "gpt-5.6-luna",
+                    "http://localhost:7777",
                     self.module.PROMPT_VERSION,
                 ),
             )

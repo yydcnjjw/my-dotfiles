@@ -16,8 +16,8 @@ from urllib import error, request
 DEFAULT_TTS_URL = "http://localhost:8000/tts"
 DEFAULT_AUDIO_FORMAT = "wav"
 DEFAULT_OPENAI_TIMEOUT_SECONDS = 15
-DEFAULT_OPENAI_BASE_URL = "http://10.30.254.33:7777"
-DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
+DEFAULT_OPENAI_BASE_URL = "http://localhost:7777"
+DEFAULT_OPENAI_MODEL = "gpt-5.6-luna"
 PROMPT_VERSION = "v1"
 FALLBACK_TEXT = "通知があります"
 FALLBACK_TEXTS = [
