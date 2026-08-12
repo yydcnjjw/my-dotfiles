@@ -7,9 +7,10 @@ urgency=
 icon=
 expire_time=
 host=${REMOTE_NOTIFY_HOST:-}
+codex_input=0
 
 usage() {
-  printf '%s\n' 'Usage: remote-notify [--host host] [-a app_name] [-u urgency] [-i icon] [-t expire_time] summary [body]' >&2
+  printf '%s\n' 'Usage: remote-notify [--host host] [--codex-input | [-a app_name] [-u urgency] [-i icon] [-t expire_time] summary [body]]' >&2
   exit 2
 }
 
@@ -24,6 +25,10 @@ append_quoted() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --codex-input)
+      codex_input=1
+      shift
+      ;;
     --host)
       require_value "$@"
       host=$2
@@ -75,7 +80,11 @@ case "$host" in
     ;;
 esac
 
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
+if [ "$codex_input" -eq 1 ]; then
+  [ "$#" -eq 0 ] || usage
+else
+  [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
+fi
 
 case "$urgency" in
   ""|low|normal|critical) ;;
@@ -88,17 +97,26 @@ case "$expire_time" in
     ;;
 esac
 
-summary=$1
-body=${2-}
+if [ "$codex_input" -eq 0 ]; then
+  summary=$1
+  body=${2-}
+fi
 
 remote_cmd='PATH="$HOME/.local/bin:$PATH"; export PATH; exec local-notify'
 
+if [ "$codex_input" -eq 1 ]; then
+  append_quoted --codex-input
+  append_quoted --notification-route
+  append_quoted remote
+fi
 [ -n "$app_name" ] && append_quoted -a && append_quoted "$app_name"
 [ -n "$urgency" ] && append_quoted -u && append_quoted "$urgency"
 [ -n "$icon" ] && append_quoted -i && append_quoted "$icon"
 [ -n "$expire_time" ] && append_quoted -t && append_quoted "$expire_time"
 
-append_quoted "$summary"
-[ -n "$body" ] && append_quoted "$body"
+if [ "$codex_input" -eq 0 ]; then
+  append_quoted "$summary"
+  [ -n "$body" ] && append_quoted "$body"
+fi
 
 exec ssh -- "$host" "$remote_cmd"

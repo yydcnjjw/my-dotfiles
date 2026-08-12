@@ -2,45 +2,53 @@
 
 set -u
 
-raw_summary=${1:-Codex}
-
-summary=Codex
-message=
+raw_payload=${1:-}
 
 parse_codex_payload() {
   command -v jq >/dev/null 2>&1 || return 1
   printf '%s' "$1" | jq -r '
-    def clean:
-      tostring
-      | gsub("\\s+"; " ")
-      | gsub("^\\s+|\\s+$"; "");
+    def nonblank_string:
+      type == "string" and test("\\S");
 
     if type != "object" then error("payload must be object") else . end
     | . as $payload
-    | ($payload.type // "Codex" | clean) as $summary
     | (
         if ($payload["input-messages"] | type) == "array" then
           $payload["input-messages"]
-          | map(select(type == "string") | clean | select(. != ""))
+          | map(select(nonblank_string))
           | last // ""
         else
           ""
         end
-      ) as $input_messages
-    | ($payload["last-assistant-message"] // "" | clean) as $last_assistant_message
-    | [
-        $input_messages,
-        $last_assistant_message
-      ]
-    | map(select(. != ""))
-    | [$summary, join("\n\n")]
-    | .[]
+      ) as $user_message
+    | (
+        if ($payload["last-assistant-message"] | type) == "string" then
+          $payload["last-assistant-message"]
+        else
+          ""
+        end
+      ) as $assistant_message
+    | (
+        if ($payload.cwd | type) == "string" then
+          $payload.cwd | split("/") | map(select(length > 0)) | last // ""
+        else
+          ""
+        end
+      ) as $project
+    | {
+        source: "Codex",
+        project: $project,
+        user_message: $user_message,
+        assistant_message: $assistant_message
+      }
+    | @json
   ' 2>/dev/null
 }
 
-if parsed=$(parse_codex_payload "$raw_summary"); then
-  summary=$(printf '%s\n' "$parsed" | sed -n '1p')
-  message=$(printf '%s\n' "$parsed" | sed '1d')
+if evidence=$(parse_codex_payload "$raw_payload"); then
+  :
+else
+  evidence='{"source":"Codex","project":"","user_message":"","assistant_message":""}'
 fi
 
-exec agent-notify -a Codex "$summary" "$message"
+printf '%s\n' "$evidence" | agent-notify --codex-input

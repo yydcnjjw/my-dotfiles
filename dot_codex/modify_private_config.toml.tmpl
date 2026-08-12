@@ -1,0 +1,39 @@
+#!/bin/sh
+
+set -eu
+
+notify_line='notify = ["{{ .chezmoi.homeDir }}/.local/bin/codex-notify"]'
+
+awk -v notify_line="$notify_line" '
+  BEGIN {
+    managed = 0
+    saw_input = 0
+  }
+
+  !managed && /^[[:space:]]*notify[[:space:]]*=/ {
+    print notify_line
+    managed = 1
+    saw_input = 1
+    next
+  }
+
+  !managed && /^[[:space:]]*\[/ {
+    print notify_line
+    print ""
+    managed = 1
+  }
+
+  {
+    print
+    saw_input = 1
+  }
+
+  END {
+    if (!managed) {
+      if (saw_input) {
+        print ""
+      }
+      print notify_line
+    }
+  }
+'

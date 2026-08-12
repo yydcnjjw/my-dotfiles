@@ -3,9 +3,13 @@
 set -u
 
 app_name=
+codex_input=0
+codex_evidence=
+summary=
+message=
 
 usage() {
-  printf '%s\n' 'Usage: agent-notify [-a app_name] summary [body]' >&2
+  printf '%s\n' 'Usage: agent-notify [--codex-input | [-a app_name] summary [body]]' >&2
   exit 2
 }
 
@@ -18,6 +22,10 @@ require_value() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --codex-input)
+      codex_input=1
+      shift
+      ;;
     -a|--app-name)
       require_value "$@"
       app_name=$2
@@ -36,10 +44,15 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
-
-summary=$1
-message=${2-}
+if [ "$codex_input" -eq 1 ]; then
+  [ "$#" -eq 0 ] || usage
+  codex_evidence=$(cat)
+  app_name=Codex
+else
+  [ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
+  summary=$1
+  message=${2-}
+fi
 
 notification_log_dir() {
   if [ -n "${XDG_CACHE_HOME:-}" ]; then
@@ -70,7 +83,11 @@ log_notification() {
 
 send_notification() {
   if [ -n "${REMOTE_NOTIFY_HOST:-}" ] && command -v remote-notify >/dev/null 2>&1; then
-    if [ -n "$app_name" ]; then
+    if [ "$codex_input" -eq 1 ]; then
+      if printf '%s\n' "$codex_evidence" | remote-notify --codex-input; then
+        return 0
+      fi
+    elif [ -n "$app_name" ]; then
       if remote-notify -a "$app_name" "$summary" "$message"; then
         log_notification remote
         return 0
@@ -84,7 +101,11 @@ send_notification() {
   fi
 
   if command -v local-notify >/dev/null 2>&1; then
-    if [ -n "$app_name" ]; then
+    if [ "$codex_input" -eq 1 ]; then
+      if printf '%s\n' "$codex_evidence" | local-notify --codex-input; then
+        return 0
+      fi
+    elif [ -n "$app_name" ]; then
       if local-notify -a "$app_name" "$summary" "$message"; then
         log_notification local
         return 0
@@ -95,6 +116,12 @@ send_notification() {
         return 0
       fi
     fi
+  fi
+
+  if [ "$codex_input" -eq 1 ]; then
+    printf 'Notification: Codex result is available\n'
+    log_notification stdout
+    return 0
   fi
 
   printf 'Notification: %s: %s\n' "$summary" "$message"

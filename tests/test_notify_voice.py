@@ -1609,15 +1609,7 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.stderr, "")
             self.assertEqual(
                 self.read_log_lines(remote_log),
-                [
-                    "argc=4",
-                    "arg=-a",
-                    "arg=Codex",
-                    "arg=agent-turn-complete",
-                    "arg=好",
-                    "",
-                    "已增加通知日志，并已应用到当前机器。",
-                ],
+                ["argc=1", "arg=--codex-input"],
             )
             self.assertFalse(local_log.exists())
 
@@ -1650,18 +1642,10 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.stderr, "")
             self.assertEqual(
                 self.read_log_lines(agent_log),
-                [
-                    "argc=4",
-                    "arg=-a",
-                    "arg=Codex",
-                    "arg=agent-turn-complete",
-                    "arg=好",
-                    "",
-                    "已增加通知日志，并已应用到当前机器。",
-                ],
+                ["argc=1", "arg=--codex-input"],
             )
 
-    def test_codex_notify_extracts_essential_fields_from_json_payload(self):
+    def test_codex_notify_accepts_the_current_json_payload_shape(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             bin_dir = tmp_path / "bin"
@@ -1688,18 +1672,10 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.stderr, "")
             self.assertEqual(
                 self.read_log_lines(agent_log),
-                [
-                    "argc=4",
-                    "arg=-a",
-                    "arg=Codex",
-                    "arg=agent-turn-complete",
-                    "arg=好",
-                    "",
-                    "已增加通知日志，并已应用到当前机器。",
-                ],
+                ["argc=1", "arg=--codex-input"],
             )
 
-    def test_codex_notify_uses_jq_for_json_payload(self):
+    def test_codex_notify_does_not_require_python_for_json_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             bin_dir = tmp_path / "bin"
@@ -1737,18 +1713,10 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.stderr, "")
             self.assertEqual(
                 self.read_log_lines(agent_log),
-                [
-                    "argc=4",
-                    "arg=-a",
-                    "arg=Codex",
-                    "arg=agent-turn-complete",
-                    "arg=使用 jq 解析",
-                    "",
-                    "已切换为 jq。",
-                ],
+                ["argc=1", "arg=--codex-input"],
             )
 
-    def test_codex_notify_keeps_json_payload_notification_complete_for_mako(self):
+    def test_codex_notify_accepts_a_multiline_notification_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             bin_dir = tmp_path / "bin"
@@ -1787,15 +1755,7 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.stderr, "")
             self.assertEqual(
                 self.read_log_lines(agent_log),
-                [
-                    "argc=4",
-                    "arg=-a",
-                    "arg=Codex",
-                    "arg=agent-turn-complete",
-                    "arg=现在通知内容显示不全",
-                    "",
-                    "这是一段很长的 assistant 回复内容，用来验证桌面通知不会继续展示过长正文。",
-                ],
+                ["argc=1", "arg=--codex-input"],
             )
 
     def test_codex_notify_routes_to_local_notify_when_host_is_not_set(self):
@@ -1831,15 +1791,7 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.stderr, "")
             self.assertEqual(
                 self.read_log_lines(local_log),
-                [
-                    "argc=4",
-                    "arg=-a",
-                    "arg=Codex",
-                    "arg=agent-turn-complete",
-                    "arg=好",
-                    "",
-                    "已增加通知日志，并已应用到当前机器。",
-                ],
+                ["argc=1", "arg=--codex-input"],
             )
             self.assertFalse(remote_log.exists())
 
@@ -1862,7 +1814,7 @@ class NotificationRoutingIntegrationTest(StubCommandTestCase):
             self.assertEqual(result.returncode, 0)
             self.assertEqual(
                 result.stdout,
-                "Notification: agent-turn-complete: 好\n\n已增加通知日志，并已应用到当前机器。\n",
+                "Notification: Codex result is available\n",
             )
             self.assertEqual(result.stderr, "")
 

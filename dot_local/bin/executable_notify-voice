@@ -446,7 +446,7 @@ def play_audio(path):
     return True
 
 
-def notify_voice(summary, body):
+def notify_voice(summary, body, spoken_text=None):
     if os.environ.get("NOTIFY_VOICE_ENABLED") == "0":
         return 0
 
@@ -454,7 +454,10 @@ def notify_voice(summary, body):
         tts_url = os.environ.get("NOTIFY_VOICE_TTS_URL", DEFAULT_TTS_URL)
         directory = cache_dir()
         safe_append_debug_log(directory, "notify_voice start")
-        text = polish_text(summary, body)
+        text = spoken_text if spoken_text is not None else polish_text(summary, body)
+        if not text:
+            print("notify-voice: spoken text is empty", file=sys.stderr)
+            return 1
 
         directory.mkdir(parents=True, exist_ok=True)
         path = audio_path(directory, cache_key(text, tts_url, DEFAULT_AUDIO_FORMAT))
@@ -482,10 +485,15 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     if "--help" in argv:
-        print("Usage: notify-voice [summary] [body]")
+        print("Usage: notify-voice [--text spoken_text | summary [body]]")
         return 0
+    if argv and argv[0] == "--text":
+        if len(argv) != 2:
+            print("Usage: notify-voice [--text spoken_text | summary [body]]", file=sys.stderr)
+            return 2
+        return notify_voice("", "", spoken_text=argv[1])
     if len(argv) > 2:
-        print("Usage: notify-voice [summary] [body]", file=sys.stderr)
+        print("Usage: notify-voice [--text spoken_text | summary [body]]", file=sys.stderr)
         return 2
     summary = argv[0] if argv else ""
     body = argv[1] if len(argv) > 1 else ""

@@ -33,7 +33,7 @@ chezmoi apply
 
 ## Remote Notifications
 
-This repo includes two notification helpers:
+This repo includes three notification helpers:
 
 - `local-notify`: displays a notification on the current machine. On Linux desktops it runs `notify-send` with the active user session bus; on WSL2 it sends a Windows toast notification through PowerShell.
 - `remote-notify`: connects over `SSH` and asks the destination machine to run `local-notify`.
@@ -87,27 +87,33 @@ This keeps normal local notifications working while letting the same `notify-sen
 
 Codex, Gemini, and OpenCode notification hooks call `agent-notify`, so their routing behavior stays centralized. This avoids relying on interactive shell functions in non-interactive hook processes.
 
+For Codex, chezmoi manages only the top-level `notify` key in `~/.codex/config.toml` and preserves the rest of that file. Applying this repo registers `~/.local/bin/codex-notify` without taking ownership of Codex model, plugin, or UI settings.
+
+Codex notifications carry filtered turn evidence — the complete last user message, final assistant message, and optional project directory name — over standard input. SSH command lines do not contain that content. Thread IDs, turn IDs, absolute paths, and earlier user messages are discarded before routing.
+
 ### Notification Log
 
-`agent-notify` appends one single-line record for each delivered notification to `${XDG_CACHE_HOME:-~/.cache}/agent-notify/notifications.log`. Each line records the timestamp, selected route (`remote`, `local`, or `stdout`), app name, summary, and message. Log write failures are ignored so notifications still continue.
+Delivered notifications append one single-line record to `${XDG_CACHE_HOME:-~/.cache}/agent-notify/notifications.log`. Each line records the timestamp, selected route (`remote`, `local`, or `stdout`), app name, summary, and message. Codex records are written on the machine that displays the notification and also include whether AI generation succeeded or fell back; they contain the generated display content, not the original user message, complete assistant response, or spoken message. Log write failures are ignored so notifications still continue.
 
 ### Notification Voice
 
-`local-notify` can play a short Japanese voice message before showing the text notification. The voice is generated on the machine that displays the notification, so `remote-notify` automatically plays audio on the destination desktop host.
+`local-notify` can play a short Japanese voice message on the machine that displays the notification, so `remote-notify` automatically plays audio on the destination desktop host. WSL2 keeps text-only Windows notifications.
 
-Voice support uses `notify-voice`, an OpenAI-compatible HTTP API, and a local HTTP TTS service. `notify-voice` sends the text-polish request to `http://localhost:7777/v1/chat/completions` by default with model `gpt-5.6-luna`. The TTS request defaults to `http://localhost:8000/tts` and sends `{"text": "...", "lang": "Japanese", "translate": false}`. If the OpenAI-compatible request fails, the spoken fallback is `通知があります`.
+Voice support uses `notify-voice`, an OpenAI-compatible HTTP API, and a local HTTP TTS service. OpenAI-compatible requests default to `http://localhost:7777/v1/chat/completions` with model `gpt-5.6-luna`. The TTS request defaults to `http://localhost:8000/tts` and sends `{"text": "...", "lang": "Japanese", "translate": false}`.
 
-`local-notify` still shows the text notification even if `notify-voice` succeeds or fails.
+Codex uses `codex-notification-content` to make one AI request for a structured result containing the outcome state, Chinese display digest, required next action, and Japanese spoken message. The fixed title distinguishes `已完成`, `需要输入`, `未能完成`, and `结果待确认`, independently marking `需要操作` when necessary. The display notification is sent before `notify-voice --text` synthesizes the pre-generated Japanese message; TTS or playback failure never suppresses the display notification. Gemini and OpenCode retain the existing shared voice-polish flow.
+
+Codex gives the model the complete filtered turn evidence without truncation and waits at most five seconds. Invalid JSON, invalid fields, API errors, oversized requests, and timeouts do not trigger a second AI call. They produce a `结果待确认` notification using the first non-empty line of the assistant response, capped at 120 characters, and the spoken fallback `Codexから結果が届いたわ。内容を確認して。`.
 
 Useful environment variables:
 
 - `NOTIFY_VOICE_ENABLED=0`: disable voice playback.
-- `NOTIFY_VOICE_TIMEOUT=20`: maximum seconds `local-notify` waits for voice playback before showing the text notification.
+- `NOTIFY_VOICE_TIMEOUT=20`: maximum seconds `local-notify` waits for voice playback. Codex display notifications are already visible before this wait begins.
 - `NOTIFY_VOICE_TTS_URL=http://localhost:8000/tts`: local TTS service URL.
 - `NOTIFY_VOICE_OPENAI_BASE_URL=http://localhost:7777`: OpenAI-compatible API base URL.
 - `NOTIFY_VOICE_OPENAI_MODEL=gpt-5.6-luna`: OpenAI-compatible model name.
-- `NOTIFY_VOICE_OPENAI_TIMEOUT=5`: seconds to wait for the OpenAI-compatible polish request before falling back.
+- `NOTIFY_VOICE_OPENAI_TIMEOUT=5`: seconds to wait for the shared Gemini/OpenCode polish request before falling back. Codex content generation uses the fixed five-second limit described above.
 
-`notify-voice` now uses two cache layers under `${XDG_CACHE_HOME:-~/.cache}/notify-voice/`: successful OpenAI-compatible text-polish results are cached as `.txt` files keyed by summary, body, model, API base URL, and prompt version; generated audio is cached as `wav` files keyed by the final spoken text and TTS URL. The cache keeps at most 50 `wav` files and removes the least recently used audio files first.
+Codex stores at most 50 validated structured results under `${XDG_CACHE_HOME:-~/.cache}/codex-notification/`, keyed by the complete turn evidence, model, API base URL, and prompt version `v2`. Failed or fallback generations are not cached. `notify-voice` retains its text-polish and generated WAV caches under `${XDG_CACHE_HOME:-~/.cache}/notify-voice/`; pre-generated Codex speech uses only the WAV layer.
 
-For debugging, `notify-voice` also appends single-line events to `${XDG_CACHE_HOME:-~/.cache}/notify-voice/debug.log`. The log records cache hits and misses, OpenAI-compatible API outcomes, TTS failures, and playback results. When the file grows beyond roughly 1 MB, `notify-voice` keeps only the newest tail before appending more lines. Log write failures are ignored so notifications still continue.
+For debugging, Codex content generation appends event names such as cache hits, API failures, and validation failures to `${XDG_CACHE_HOME:-~/.cache}/codex-notification/debug.log`; it never records turn evidence or generated speech. `notify-voice` separately logs TTS and playback events to `${XDG_CACHE_HOME:-~/.cache}/notify-voice/debug.log`. Logs are kept to roughly 1 MB, and log write failures do not block notifications.
