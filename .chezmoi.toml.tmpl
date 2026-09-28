@@ -3,6 +3,11 @@
 {{- $socks_port := promptStringOnce . "socks_port" "SOCKS Proxy Port (e.g. 8888)" "8888" -}}
 {{- $install_wayvnc := promptBoolOnce . "install_wayvnc" "Install and enable wayvnc?" false -}}
 {{- $install_ttrss := promptBoolOnce . "install_ttrss" "Install and enable Tiny Tiny RSS (Docker)?" false -}}
+{{- $configure_systemd_resolved := promptBoolOnce . "configure_systemd_resolved" "Use systemd-resolved for host and Docker DNS?" false -}}
+{{- $systemd_resolved_yydcnjjw_ipv4 := "" -}}
+{{- if $configure_systemd_resolved -}}
+{{-   $systemd_resolved_yydcnjjw_ipv4 = promptStringOnce . "systemd_resolved_yydcnjjw_ipv4" "Static IPv4 address for yydcnjjw.com" "" -}}
+{{- end -}}
 {{- $is_wsl := (and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower))) -}}
 
 {{- $ttrss_db_pass := "ttrss_db_password" -}}
@@ -24,6 +29,8 @@
     install_hyprland = {{ $install_hyprland }}
     install_wayvnc = {{ $install_wayvnc }}
     install_ttrss = {{ $install_ttrss }}
+    configure_systemd_resolved = {{ $configure_systemd_resolved }}
+    systemd_resolved_yydcnjjw_ipv4 = {{ $systemd_resolved_yydcnjjw_ipv4 | quote }}
     use_proxy_for_ttrss = {{ $use_proxy_for_ttrss }}
     is_wsl = {{ $is_wsl }}
     ttrss_db_pass = {{ $ttrss_db_pass | quote }}

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+{{ $enabled := false }}
+{{ if hasKey . "configure_systemd_resolved" }}
+{{   $enabled = index . "configure_systemd_resolved" }}
+{{ end }}
+
+{{ if not $enabled }}
+echo "configure_systemd_resolved is disabled; leaving system DNS unchanged."
+exit 0
+{{ else }}
+{{ $staticIP := index . "systemd_resolved_yydcnjjw_ipv4" }}
+exec "{{ .chezmoi.homeDir }}/.local/libexec/configure-systemd-resolved" \
+    --static-ip {{ $staticIP | quote }}
+{{ end }}

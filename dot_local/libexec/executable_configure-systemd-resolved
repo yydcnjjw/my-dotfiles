@@ -1,0 +1,537 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+readonly STATIC_HOST="yydcnjjw.com"
+readonly RESOLV_CONF_TARGET="/run/systemd/resolve/stub-resolv.conf"
+
+static_ipv4=""
+gateway_override=""
+render_only_dir=""
+system_root=""
+work_dir=""
+rollback_armed=0
+
+usage() {
+    cat <<'EOF'
+Usage:
+  configure-systemd-resolved --static-ip IPV4
+  configure-systemd-resolved --static-ip IPV4 --gateway IPV4 \
+    --system-root DIR --render-only DIR
+
+The second form renders the desired files without changing services or the
+system. It exists for tests and review.
+EOF
+}
+
+while (($#)); do
+    case "$1" in
+        --static-ip)
+            static_ipv4=${2:?missing value for --static-ip}
+            shift 2
+            ;;
+        --gateway)
+            gateway_override=${2:?missing value for --gateway}
+            shift 2
+            ;;
+        --render-only)
+            render_only_dir=${2:?missing value for --render-only}
+            shift 2
+            ;;
+        --system-root)
+            system_root=${2:?missing value for --system-root}
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [[ -z "$static_ipv4" ]]; then
+    echo "--static-ip is required" >&2
+    exit 2
+fi
+
+if [[ -n "$system_root" && -z "$render_only_dir" ]]; then
+    echo "--system-root is only valid with --render-only" >&2
+    exit 2
+fi
+
+system_root=${system_root%/}
+
+system_path() {
+    printf '%s%s\n' "$system_root" "$1"
+}
+
+require_command() {
+    if ! command -v "$1" >/dev/null 2>&1; then
+        echo "Required command not found: $1" >&2
+        exit 1
+    fi
+}
+
+validate_ipv4() {
+    local address=$1
+    local octet
+    local -a octets
+
+    IFS=. read -r -a octets <<<"$address"
+    ((${#octets[@]} == 4)) || return 1
+    for octet in "${octets[@]}"; do
+        [[ $octet =~ ^[0-9]+$ ]] || return 1
+        ((10#$octet >= 0 && 10#$octet <= 255)) || return 1
+    done
+}
+
+detect_docker_gateway() {
+    if [[ -n "$gateway_override" ]]; then
+        printf '%s\n' "$gateway_override"
+        return
+    fi
+
+    docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+}
+
+render_hosts_without_static_name() {
+    local source_file=$1
+    local output_file=$2
+
+    awk -v target="$STATIC_HOST" '
+        /^[[:space:]]*#/ || NF < 2 {
+            print
+            next
+        }
+        {
+            comment_at = 0
+            for (i = 2; i <= NF; i++) {
+                if ($i ~ /^#/) {
+                    comment_at = i
+                    break
+                }
+            }
+
+            last_name = comment_at ? comment_at - 1 : NF
+            found = 0
+            result = $1
+            for (i = 2; i <= last_name; i++) {
+                if ($i == target)
+                    found = 1
+                else
+                    result = result " " $i
+            }
+
+            if (!found) {
+                print
+                next
+            }
+
+            comment = ""
+            if (comment_at) {
+                for (i = comment_at; i <= NF; i++)
+                    comment = comment (comment ? " " : "") $i
+            }
+
+            if (result != $1)
+                print result (comment ? " " comment : "")
+            else if (comment)
+                print comment
+        }
+    ' "$source_file" >"$output_file"
+}
+
+render_nsswitch() {
+    local source_file=$1
+    local output_file=$2
+
+    awk '
+        BEGIN { count = 0 }
+        /^hosts:[[:space:]]/ {
+            print "hosts: files mymachines resolve [!UNAVAIL=return] myhostname dns"
+            count++
+            next
+        }
+        { print }
+        END {
+            if (count != 1)
+                exit 42
+        }
+    ' "$source_file" >"$output_file"
+}
+
+render_desired_files() {
+    local output_dir=$1
+    local docker_gateway=$2
+    local daemon_source
+    local hosts_source
+    local nsswitch_source
+
+    daemon_source=$(system_path /etc/docker/daemon.json)
+    hosts_source=$(system_path /etc/hosts)
+    nsswitch_source=$(system_path /etc/nsswitch.conf)
+
+    [[ -f "$hosts_source" ]] || {
+        echo "Missing source hosts file: $hosts_source" >&2
+        return 1
+    }
+    [[ -f "$nsswitch_source" ]] || {
+        echo "Missing source nsswitch file: $nsswitch_source" >&2
+        return 1
+    }
+
+    mkdir -p "$output_dir"
+
+    cat >"$output_dir/networkmanager.conf" <<'EOF'
+[main]
+dns=systemd-resolved
+rc-manager=symlink
+EOF
+
+    cat >"$output_dir/resolved.conf" <<EOF
+[Resolve]
+FallbackDNS=
+LLMNR=no
+MulticastDNS=no
+DNSStubListener=yes
+DNSStubListenerExtra=$docker_gateway
+ReadEtcHosts=no
+ReadStaticRecords=yes
+EOF
+
+    jq -n --arg name "$STATIC_HOST" --arg address "$static_ipv4" \
+        '{key: {name: $name, type: 1}, address: $address}' \
+        >"$output_dir/static-record.rr"
+
+    cat >"$output_dir/docker-resolved.conf" <<'EOF'
+[Unit]
+Wants=systemd-resolved.service
+After=systemd-resolved.service
+
+[Service]
+ExecStartPost=/usr/bin/systemctl --no-block try-restart systemd-resolved.service
+EOF
+
+    if [[ -f "$daemon_source" ]]; then
+        jq --arg dns "$docker_gateway" '.dns = [$dns]' "$daemon_source" \
+            >"$output_dir/daemon.json"
+    else
+        jq -n --arg dns "$docker_gateway" '{dns: [$dns]}' \
+            >"$output_dir/daemon.json"
+    fi
+
+    render_hosts_without_static_name "$hosts_source" "$output_dir/hosts"
+    render_nsswitch "$nsswitch_source" "$output_dir/nsswitch.conf"
+}
+
+cleanup() {
+    if [[ -n "$work_dir" && -d "$work_dir" ]]; then
+        case "$work_dir" in
+            /tmp/chezmoi-systemd-resolved.*|${TMPDIR:-/tmp}/chezmoi-systemd-resolved.*)
+                sudo -n rm -rf -- "$work_dir" 2>/dev/null || rm -rf -- "$work_dir" 2>/dev/null || true
+                ;;
+        esac
+    fi
+}
+
+if [[ -n "$render_only_dir" ]]; then
+    require_command jq
+    validate_ipv4 "$static_ipv4" || {
+        echo "Invalid static IPv4 address: $static_ipv4" >&2
+        exit 1
+    }
+    docker_gateway=$(detect_docker_gateway)
+    validate_ipv4 "$docker_gateway" || {
+        echo "Invalid Docker gateway: $docker_gateway" >&2
+        exit 1
+    }
+    mkdir -p "$render_only_dir"
+    render_desired_files "$render_only_dir" "$docker_gateway"
+    exit 0
+fi
+
+require_command docker
+require_command dockerd
+require_command getent
+require_command jq
+require_command nmcli
+require_command resolvectl
+require_command ss
+require_command systemctl
+
+systemd_version=$(systemctl --version | awk 'NR == 1 { print $2 }')
+if [[ ! $systemd_version =~ ^[0-9]+$ ]] || ((systemd_version < 261)); then
+    echo "systemd 261 or newer is required; found: ${systemd_version:-unknown}" >&2
+    exit 1
+fi
+
+validate_ipv4 "$static_ipv4" || {
+    echo "Invalid static IPv4 address: $static_ipv4" >&2
+    exit 1
+}
+
+docker_gateway=$(detect_docker_gateway)
+validate_ipv4 "$docker_gateway" || {
+    echo "Invalid Docker bridge gateway: $docker_gateway" >&2
+    exit 1
+}
+
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/chezmoi-systemd-resolved.XXXXXX")
+trap cleanup EXIT
+render_dir="$work_dir/rendered"
+backup_dir="$work_dir/backup"
+mkdir -p "$render_dir" "$backup_dir"
+render_desired_files "$render_dir" "$docker_gateway"
+
+jq empty "$render_dir/daemon.json"
+jq empty "$render_dir/static-record.rr"
+dockerd --validate --config-file "$render_dir/daemon.json" >/dev/null
+
+readonly -a managed_sources=(
+    "$render_dir/networkmanager.conf"
+    "$render_dir/resolved.conf"
+    "$render_dir/static-record.rr"
+    "$render_dir/docker-resolved.conf"
+    "$render_dir/daemon.json"
+    "$render_dir/nsswitch.conf"
+    "$render_dir/hosts"
+)
+readonly -a managed_targets=(
+    "/etc/NetworkManager/conf.d/90-chezmoi-systemd-resolved.conf"
+    "/etc/systemd/resolved.conf.d/90-chezmoi-global-dns.conf"
+    "/etc/systemd/resolve/static.d/yydcnjjw.com.rr"
+    "/etc/systemd/system/docker.service.d/90-chezmoi-systemd-resolved.conf"
+    "/etc/docker/daemon.json"
+    "/etc/nsswitch.conf"
+    "/etc/hosts"
+)
+
+needs_apply=0
+for index in "${!managed_targets[@]}"; do
+    if ! cmp -s "${managed_sources[$index]}" "${managed_targets[$index]}"; then
+        needs_apply=1
+        break
+    fi
+done
+
+if [[ ! -L /etc/resolv.conf ]] || [[ $(readlink /etc/resolv.conf) != "$RESOLV_CONF_TARGET" ]]; then
+    needs_apply=1
+fi
+if ! systemctl is-enabled --quiet systemd-resolved.service || \
+   ! systemctl is-active --quiet systemd-resolved.service; then
+    needs_apply=1
+fi
+
+if ((needs_apply == 0)); then
+    echo "systemd-resolved global DNS configuration is already current."
+    exit 0
+fi
+
+echo "Applying global systemd-resolved DNS configuration..."
+if ! sudo -n true 2>/dev/null; then
+    sudo -v
+fi
+
+readonly -a resolved_units=(
+    systemd-resolved.service
+    systemd-resolved-varlink.socket
+    systemd-resolved-monitor.socket
+)
+declare -a resolved_was_enabled=()
+declare -a resolved_was_active=()
+for index in "${!resolved_units[@]}"; do
+    resolved_was_enabled[$index]=$(systemctl is-enabled "${resolved_units[$index]}" 2>/dev/null || true)
+    resolved_was_active[$index]=$(systemctl is-active "${resolved_units[$index]}" 2>/dev/null || true)
+done
+networkmanager_was_active=$(systemctl is-active NetworkManager.service 2>/dev/null || true)
+docker_was_active=$(systemctl is-active docker.service 2>/dev/null || true)
+docker ps --format '{{.Names}}' >"$backup_dir/running-containers"
+
+declare -a backup_present=()
+backup_target() {
+    local target=$1
+    local index=$2
+    local destination="$backup_dir/file-$index"
+
+    if sudo test -e "$target" || sudo test -L "$target"; then
+        sudo cp -a -- "$target" "$destination"
+        backup_present[$index]=1
+    else
+        backup_present[$index]=0
+    fi
+}
+
+for index in "${!managed_targets[@]}"; do
+    backup_target "${managed_targets[$index]}" "$index"
+done
+resolv_backup_index=${#managed_targets[@]}
+backup_target /etc/resolv.conf "$resolv_backup_index"
+
+restore_target() {
+    local target=$1
+    local index=$2
+    local source="$backup_dir/file-$index"
+
+    if [[ ${backup_present[$index]:-0} == 1 ]]; then
+        sudo mkdir -p -- "$(dirname "$target")"
+        sudo cp -a -- "$source" "$target.chezmoi-restore"
+        sudo mv -Tf -- "$target.chezmoi-restore" "$target"
+    else
+        sudo rm -f -- "$target"
+    fi
+}
+
+rollback() {
+    echo "Configuration failed; restoring previous DNS and Docker state..." >&2
+    set +e
+    for index in "${!managed_targets[@]}"; do
+        restore_target "${managed_targets[$index]}" "$index"
+    done
+    restore_target /etc/resolv.conf "$resolv_backup_index"
+    sudo systemctl daemon-reload
+
+    # Stop the socket activation sources together with the service before
+    # restoring their individual states. Otherwise an active socket can
+    # immediately reactivate a service that was inactive before this run.
+    sudo systemctl stop "${resolved_units[@]}"
+    for index in "${!resolved_units[@]}"; do
+        if [[ ${resolved_was_enabled[$index]} == enabled ]]; then
+            sudo systemctl enable "${resolved_units[$index]}"
+        else
+            sudo systemctl disable "${resolved_units[$index]}"
+        fi
+    done
+    for index in "${!resolved_units[@]}"; do
+        if [[ ${resolved_was_active[$index]} == active ]]; then
+            sudo systemctl start "${resolved_units[$index]}"
+        fi
+    done
+    if [[ $networkmanager_was_active == active ]]; then
+        sudo nmcli general reload conf,dns-full,dns-rc
+    fi
+    if [[ $docker_was_active == active ]]; then
+        sudo systemctl restart docker.service
+    fi
+    echo "Previous configuration restored." >&2
+}
+
+on_failure() {
+    local status=$?
+    trap - ERR INT TERM
+    if ((rollback_armed)); then
+        rollback
+    fi
+    exit "$status"
+}
+trap on_failure ERR INT TERM
+rollback_armed=1
+
+for index in "${!managed_targets[@]}"; do
+    sudo install -D -o root -g root -m 0644 \
+        "${managed_sources[$index]}" "${managed_targets[$index]}"
+done
+
+sudo systemctl daemon-reload
+sudo systemctl enable systemd-resolved.service
+sudo systemctl restart systemd-resolved.service
+
+resolv_link_temp="/etc/.resolv.conf.chezmoi.$$"
+sudo ln -s "$RESOLV_CONF_TARGET" "$resolv_link_temp"
+sudo mv -Tf -- "$resolv_link_temp" /etc/resolv.conf
+sudo nmcli general reload conf,dns-full,dns-rc
+
+host_dns_ready=0
+static_dns_ready=0
+upstream_dns_ready=0
+for _ in {1..60}; do
+    if static_query=$(resolvectl query "$STATIC_HOST" 2>/dev/null) && \
+       [[ $static_query == *"$static_ipv4"* ]]; then
+        static_dns_ready=1
+    fi
+    if resolvectl query example.com >/dev/null 2>&1; then
+        upstream_dns_ready=1
+    fi
+    if systemctl is-active --quiet NetworkManager.service && \
+       systemctl is-active --quiet systemd-resolved.service && \
+       ((static_dns_ready)) && ((upstream_dns_ready)); then
+        host_dns_ready=1
+        break
+    fi
+    sleep 1
+done
+if ((host_dns_ready == 0)); then
+    ((static_dns_ready)) || echo "Static DNS record did not become ready: $STATIC_HOST" >&2
+    ((upstream_dns_ready)) || echo "Upstream DNS did not become ready through NetworkManager." >&2
+    echo "Host DNS did not become ready after the NetworkManager reload." >&2
+    false
+fi
+
+[[ -L /etc/resolv.conf ]]
+[[ $(readlink /etc/resolv.conf) == "$RESOLV_CONF_TARGET" ]]
+getent ahostsv4 "$STATIC_HOST" | awk -v expected="$static_ipv4" '$1 == expected { found = 1 } END { exit !found }'
+if grep -Eq "(^|[[:space:]])${STATIC_HOST//./\\.}([[:space:]]|$)" /etc/hosts; then
+    echo "$STATIC_HOST still exists in /etc/hosts" >&2
+    false
+fi
+listener_state=$(ss -H -lunt)
+[[ $listener_state == *"$docker_gateway:53"* ]]
+
+sudo systemctl restart docker.service
+docker_dns_ready=0
+for _ in {1..60}; do
+    listener_state=$(ss -H -lunt)
+    if systemctl is-active --quiet docker.service && \
+       systemctl is-active --quiet systemd-resolved.service && \
+       [[ $listener_state == *"$docker_gateway:53"* ]]; then
+        docker_dns_ready=1
+        break
+    fi
+    sleep 1
+done
+if ((docker_dns_ready == 0)); then
+    echo "Docker or the resolved bridge listener did not become ready." >&2
+    false
+fi
+
+while IFS= read -r container_name; do
+    [[ -n "$container_name" ]] || continue
+    restored=0
+    for _ in {1..60}; do
+        if [[ $(docker inspect --format '{{.State.Running}}' "$container_name" 2>/dev/null || true) == true ]]; then
+            restored=1
+            break
+        fi
+        sleep 1
+    done
+    if ((restored == 0)); then
+        echo "Container did not recover after Docker restart: $container_name" >&2
+        false
+    fi
+done <"$backup_dir/running-containers"
+
+probe_name="chezmoi-resolved-probe-$$"
+probe_output=$(docker run --rm --name "$probe_name" nginx:alpine nslookup "$STATIC_HOST")
+grep -Fq "$static_ipv4" <<<"$probe_output"
+docker run --rm --name "$probe_name" nginx:alpine nslookup example.com >/dev/null
+
+ttrss_app_id=$(docker ps \
+    --filter label=com.docker.compose.project=ttrss \
+    --filter label=com.docker.compose.service=app \
+    --format '{{.ID}}' | head -n 1)
+if [[ -n "$ttrss_app_id" ]]; then
+    docker exec "$ttrss_app_id" getent hosts db >/dev/null
+fi
+
+if docker network inspect ttrss_default >/dev/null 2>&1; then
+    docker run --rm --name "$probe_name" --network ttrss_default nginx:alpine \
+        sh -c "nc -z -w 3 $STATIC_HOST 10808"
+fi
+
+rollback_armed=0
+trap - ERR INT TERM
+echo "Global systemd-resolved DNS configuration applied and verified."

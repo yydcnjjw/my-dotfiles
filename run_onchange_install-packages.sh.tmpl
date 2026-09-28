@@ -28,6 +28,9 @@ PACKAGES=(
     "bat"
     "fd"
     "ripgrep"
+    {{- if and (hasKey . "configure_systemd_resolved") (index . "configure_systemd_resolved") }}
+    "jq"
+    {{- end }}
 
     "noto-fonts-cjk"
     "noto-fonts-emoji"
