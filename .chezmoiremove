@@ -1,0 +1,10 @@
+.local/bin/agent-notify
+.local/bin/codex-notification-content
+.local/bin/codex-notify
+.local/bin/gemini-notify
+.local/bin/local-notify
+.local/bin/notify-voice
+.local/bin/opencode-notify
+.local/bin/remote-notify
+.gemini/config/hooks.json
+.config/opencode/opencode-notifier.json

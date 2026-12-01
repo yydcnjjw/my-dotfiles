@@ -1,9 +1,0 @@
-#!/bin/sh
-
-set -u
-
-event=${1:-Notification}
-message=${2:-}
-summary="OpenCode - $event"
-
-exec agent-notify -a OpenCode "$summary" "$message"
