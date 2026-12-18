@@ -1,202 +1,276 @@
-local hl = require("hyprland")
+-- Hyprland 0.57
+local terminal = "alacritty"
+local file_manager = "dolphin"
+local menu = "fuzzel"
+local mod = "SUPER"
 
--- Monitors
-hl.monitor({
-  name = "",
-  res = "preferred",
-  pos = "auto",
-  scale = 1
-})
-
--- Environment variables
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 
--- Config
-hl.config({
-  general = {
-    gaps_in = 5,
-    gaps_out = 10,
-    border_size = 1,
-    ["col.active_border"] = "rgba(33ccffee) rgba(00ff99ee) 45deg",
-    ["col.inactive_border"] = "rgba(595959aa)",
-    layout = "dwindle",
-    allow_tearing = false,
-  },
-  decoration = {
-    rounding = 10,
-    blur = {
-      enabled = true,
-      size = 3,
-      passes = 1,
-      vibrancy = 0.1696,
-    },
-    drop_shadow = true,
-    shadow_range = 4,
-    shadow_render_power = 3,
-    ["col.shadow"] = "rgba(1a1a1aee)",
-  },
-  animations = {
-    enabled = true,
-  },
-  input = {
-    kb_layout = "us",
-    follow_mouse = 1,
-    sensitivity = 0,
-    touchpad = {
-      natural_scroll = false,
-    },
-  },
-  gestures = {
-    workspace_swipe = false,
-  },
-  misc = {
-    force_default_wallpaper = -1,
-  },
-})
-
--- Autostart
 hl.on("hyprland.start", function()
-  hl.dsp.exec_cmd("~/.config/hypr/autostart.sh")
+    hl.exec_cmd("waybar")
+    hl.exec_cmd("~/.config/hypr/autostart.sh")
 end)
 
--- Variables
-local mod = "SUPER"
-local term = "alacritty"
-local menu = "fuzzel"
+hl.config({
+    general = {
+        gaps_in = 5,
+        gaps_out = 20,
+        border_size = 1,
+        col = {
+            active_border = { colors = { "rgba(33ccffee)", "rgba(00ff99ee)" }, angle = 45 },
+            inactive_border = "rgba(595959aa)",
+        },
+        resize_on_border = false,
+        allow_tearing = false,
+        layout = "master",
+    },
+    master = { new_status = "master" },
+    decoration = {
+        rounding = 10,
+        rounding_power = 2,
+        active_opacity = 1.0,
+        inactive_opacity = 1.0,
+        shadow = {
+            enabled = true,
+            range = 4,
+            render_power = 3,
+            color = "rgba(1a1a1aee)",
+        },
+        blur = {
+            enabled = true,
+            size = 3,
+            passes = 1,
+            vibrancy = 0.1696,
+        },
+    },
+    animations = { enabled = true },
+    misc = {
+        force_default_wallpaper = -1,
+        disable_hyprland_logo = false,
+    },
+    input = {
+        kb_layout = "us",
+        kb_variant = "",
+        kb_model = "",
+        kb_options = "",
+        kb_rules = "",
+        follow_mouse = 1,
+        sensitivity = 0,
+        touchpad = { natural_scroll = false },
+    },
+    cursor = { no_hardware_cursors = true },
+})
 
--- Basics
-hl.bind(mod .. ", Return", hl.dsp.exec_cmd(term))
-hl.bind(mod .. "_SHIFT, Q", hl.dsp.window.close())
-hl.bind(mod .. ", D", hl.dsp.exec_cmd(menu))
-hl.bind(mod .. "_SHIFT, C", hl.dsp.exec_cmd("hyprctl reload"))
-hl.bind(mod .. "_SHIFT, E", hl.dsp.exec_cmd("hyprctl dispatch exit"))
-hl.bind(mod .. "_SHIFT, Escape", hl.dsp.exec_cmd("loginctl lock-session"))
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+hl.device({ name = "epic-mouse-v1", sensitivity = -0.5 })
 
--- Move focus
-hl.bind(mod .. ", H", hl.dsp.focus({ direction = "left" }))
-hl.bind(mod .. ", L", hl.dsp.focus({ direction = "right" }))
-hl.bind(mod .. ", K", hl.dsp.focus({ direction = "up" }))
-hl.bind(mod .. ", J", hl.dsp.focus({ direction = "down" }))
-
-hl.bind(mod .. ", Left", hl.dsp.focus({ direction = "left" }))
-hl.bind(mod .. ", Right", hl.dsp.focus({ direction = "right" }))
-hl.bind(mod .. ", Up", hl.dsp.focus({ direction = "up" }))
-hl.bind(mod .. ", Down", hl.dsp.focus({ direction = "down" }))
-
--- Move window
-hl.bind(mod .. "_SHIFT, H", hl.dsp.window.move({ direction = "left" }))
-hl.bind(mod .. "_SHIFT, L", hl.dsp.window.move({ direction = "right" }))
-hl.bind(mod .. "_SHIFT, K", hl.dsp.window.move({ direction = "up" }))
-hl.bind(mod .. "_SHIFT, J", hl.dsp.window.move({ direction = "down" }))
-
-hl.bind(mod .. "_SHIFT, Left", hl.dsp.window.move({ direction = "left" }))
-hl.bind(mod .. "_SHIFT, Right", hl.dsp.window.move({ direction = "right" }))
-hl.bind(mod .. "_SHIFT, Up", hl.dsp.window.move({ direction = "up" }))
-hl.bind(mod .. "_SHIFT, Down", hl.dsp.window.move({ direction = "down" }))
-
--- Workspaces
-for i = 1, 10 do
-  local key = i % 10
-  hl.bind(mod .. ", " .. key, hl.dsp.focus({ workspace = i }))
-  hl.bind(mod .. "_SHIFT, " .. key, hl.dsp.window.move({ workspace = i }))
+-- Animations
+local function bezier(name, x1, y1, x2, y2)
+    hl.curve(name, { type = "bezier", points = { { x1, y1 }, { x2, y2 } } })
 end
 
--- Layout
-hl.bind(mod .. ", F", hl.dsp.window.fullscreen())
-hl.bind(mod .. "_SHIFT, Space", hl.dsp.window.float())
-hl.bind(mod .. ", V", hl.dsp.layout("togglesplit"))
+bezier("easeOutQuint", 0.23, 1, 0.32, 1)
+bezier("easeInOutCubic", 0.65, 0.05, 0.36, 1)
+bezier("linear", 0, 0, 1, 1)
+bezier("almostLinear", 0.5, 0.5, 0.75, 1)
+bezier("quick", 0.15, 0, 0.1, 1)
 
--- Scratchpad (Special workspace)
-hl.bind(mod .. "_SHIFT, Minus", hl.dsp.window.move({ workspace = "special" }))
-hl.bind(mod .. ", Grave", hl.dsp.workspace.toggle_special(""))
+local function animate(leaf, speed, curve, style)
+    hl.animation({ leaf = leaf, enabled = true, speed = speed, bezier = curve, style = style })
+end
 
--- Media keys
-hl.bind(", XF86AudioMute", hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"), { locked = true })
-hl.bind(", XF86AudioLowerVolume", hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"), { locked = true })
-hl.bind(", XF86AudioRaiseVolume", hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"), { locked = true })
-hl.bind(", XF86AudioMicMute", hl.dsp.exec_cmd("pactl set-source-mute @DEFAULT_SOURCE@ toggle"), { locked = true })
-hl.bind(", XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { locked = true })
-hl.bind(", XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl set 5%+"), { locked = true })
+animate("global", 10, "default")
+animate("border", 5.39, "easeOutQuint")
+animate("windows", 4.79, "easeOutQuint")
+animate("windowsIn", 4.1, "easeOutQuint", "popin 87%")
+animate("windowsOut", 1.49, "linear", "popin 87%")
+animate("fadeIn", 1.73, "almostLinear")
+animate("fadeOut", 1.46, "almostLinear")
+animate("fade", 3.03, "quick")
+animate("layers", 3.81, "easeOutQuint")
+animate("layersIn", 4, "easeOutQuint", "fade")
+animate("layersOut", 1.5, "linear", "fade")
+animate("fadeLayersIn", 1.79, "almostLinear")
+animate("fadeLayersOut", 1.39, "almostLinear")
+animate("workspaces", 1.94, "almostLinear", "fade")
+animate("workspacesIn", 1.21, "almostLinear", "fade")
+animate("workspacesOut", 1.94, "almostLinear", "fade")
+animate("zoomFactor", 7, "quick")
 
--- Screenshot
-hl.bind(mod .. "_SHIFT, Print", hl.dsp.exec_cmd("flameshot gui"))
+-- Applications and window actions
+local exit_session = "command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"
+hl.bind(mod .. " + Return", hl.dsp.exec_cmd(terminal))
+hl.bind(mod .. " + SHIFT + Q", hl.dsp.window.close())
+hl.bind(mod .. " + M", hl.dsp.exec_cmd(exit_session))
+hl.bind(mod .. " + E", hl.dsp.exec_cmd(file_manager))
+hl.bind(mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mod .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }))
+hl.bind(mod .. " + D", hl.dsp.exec_cmd(menu))
+hl.bind(mod .. " + SHIFT + N", hl.dsp.exec_cmd("makoctl dismiss"))
+hl.bind(mod .. " + SHIFT + M", hl.dsp.exec_cmd("makoctl menu -- " .. menu .. " -d"))
+hl.bind(mod .. " + CONTROL + N", hl.dsp.exec_cmd("makoctl dismiss --all"))
+hl.bind(mod .. " + B", hl.dsp.exec_cmd("~/.config/hypr/toggle-hyprsunset.sh"))
+hl.bind(mod .. " + SHIFT + Print", hl.dsp.exec_cmd("flameshot gui"))
 
--- Notification
-hl.bind(mod .. "_SHIFT, N", hl.dsp.exec_cmd("makoctl dismiss"))
-hl.bind(mod .. "_SHIFT, M", hl.dsp.exec_cmd("makoctl menu -- " .. menu .. " -d"))
-hl.bind(mod .. "_CONTROL, N", hl.dsp.exec_cmd("makoctl dismiss --all"))
+local directions = {
+    { key = "H", arrow = "left",  x = -100, y = 0 },
+    { key = "L", arrow = "right", x = 100,  y = 0 },
+    { key = "K", arrow = "up",    x = 0,    y = -100 },
+    { key = "J", arrow = "down",  x = 0,    y = 100 },
+}
 
--- Resize mode
-hl.bind(mod .. ", R", hl.dsp.submap("resize"))
-hl.submap("resize", {
-  bindings = {
-    { "", "H", hl.dsp.window.resize({ size = { -100, 0 } }), { repeating = true } },
-    { "", "L", hl.dsp.window.resize({ size = { 100, 0 } }), { repeating = true } },
-    { "", "K", hl.dsp.window.resize({ size = { 0, -100 } }), { repeating = true } },
-    { "", "J", hl.dsp.window.resize({ size = { 0, 100 } }), { repeating = true } },
-    { "", "Left", hl.dsp.window.resize({ size = { -100, 0 } }), { repeating = true } },
-    { "", "Right", hl.dsp.window.resize({ size = { 100, 0 } }), { repeating = true } },
-    { "", "Up", hl.dsp.window.resize({ size = { 0, -100 } }), { repeating = true } },
-    { "", "Down", hl.dsp.window.resize({ size = { 0, 100 } }), { repeating = true } },
-    { "", "Return", hl.dsp.submap("reset") },
-    { "", "Escape", hl.dsp.submap("reset") },
-  }
-})
+for _, dir in ipairs(directions) do
+    hl.bind(mod .. " + " .. dir.arrow, hl.dsp.focus({ direction = dir.arrow }))
+    hl.bind(mod .. " + " .. dir.key, hl.dsp.focus({ direction = dir.arrow }))
+end
+hl.bind(mod .. " + SHIFT + H", hl.dsp.layout("swapwithmaster master"))
+hl.bind(mod .. " + SHIFT + L", hl.dsp.layout("swapwithmaster master"))
 
--- Mouse bindings
-hl.bind(mod .. ", mouse:272", hl.dsp.window.drag())
-hl.bind(mod .. ", mouse:273", hl.dsp.window.resize())
+-- Workspaces and mouse actions
+for i = 1, 10 do
+    local key = i % 10
+    hl.bind(mod .. " + " .. key, hl.dsp.focus({ workspace = i }))
+    hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i, follow = true }))
+end
+hl.bind(mod .. " + Grave", hl.dsp.workspace.toggle_special("dropdown"))
+hl.bind(mod .. " + SHIFT + Minus", hl.dsp.window.move({ workspace = "special:dropdown", follow = true }))
+hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
+hl.bind(mod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
+hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
+hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
--- Window rules
+-- Resize with the arrow keys or H/J/K/L. Return and Escape leave the mode.
+hl.bind(mod .. " + R", hl.dsp.submap("resize"))
+hl.define_submap("resize", function()
+    for _, dir in ipairs(directions) do
+        for _, key in ipairs({ dir.key, dir.arrow }) do
+            hl.bind(key, hl.dsp.window.resize({ x = dir.x, y = dir.y, relative = true }), { repeating = true })
+        end
+    end
+    hl.bind("Escape", hl.dsp.submap("reset"))
+    hl.bind("Return", hl.dsp.submap("reset"))
+end)
+
+local passthrough = mod .. " + SHIFT + P"
+hl.bind(passthrough, hl.dsp.submap("passthrough"))
+hl.define_submap("passthrough", function()
+    hl.bind(passthrough, hl.dsp.submap("reset"))
+end)
+
+-- Volume and brightness repeat while held. Playback keys fire once.
+local function media_key(key, command, repeating)
+    hl.bind("XF86" .. key, hl.dsp.exec_cmd(command), { locked = true, repeating = repeating })
+end
+
+media_key("AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", true)
+media_key("AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", true)
+media_key("AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", true)
+media_key("AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", true)
+media_key("MonBrightnessUp", "brightnessctl -e4 -n2 set 5%+", true)
+media_key("MonBrightnessDown", "brightnessctl -e4 -n2 set 5%-", true)
+media_key("AudioNext", "playerctl next", false)
+media_key("AudioPause", "playerctl play-pause", false)
+media_key("AudioPlay", "playerctl play-pause", false)
+media_key("AudioPrev", "playerctl previous", false)
+
+-- Hide gaps and window decorations for single tiled and fullscreen windows.
+local function no_gaps(name, workspace)
+    hl.workspace_rule({ workspace = workspace, gaps_out = 0, gaps_in = 0 })
+    hl.window_rule({
+        name = name,
+        match = { float = false, workspace = workspace },
+        border_size = 0,
+        rounding = 0,
+    })
+end
+
+no_gaps("no-gaps-wtv1", "w[tv1]")
+no_gaps("no-gaps-f1", "f[1]")
+
 hl.window_rule({
-  windowid = "class:dropdown_terminal",
-  workspace = "special",
-  float = true,
-  size = { "60%", "50%" },
-  center = true,
+    name = "suppress-maximize-events",
+    match = { class = ".*" },
+    suppress_event = "maximize",
 })
 
 hl.window_rule({
-  windowid = "class:flameshot",
-  float = true,
+    name = "fix-xwayland-drags",
+    match = {
+        class = "^$",
+        title = "^$",
+        xwayland = true,
+        float = true,
+        fullscreen = false,
+        pin = false,
+    },
+    no_focus = true,
 })
 
 hl.window_rule({
-  windowid = "class:org.fcitx.fcitx5-config-qt",
-  float = true,
+    name = "move-hyprland-run",
+    match = { class = "hyprland-run" },
+    move = "20 monitor_h-120",
+    float = true,
 })
 
 hl.window_rule({
-  windowid = "class:org.pulseaudio.pavucontrol",
-  float = true,
-  size = { 800, 600 },
-  center = true,
+    name = "flameshot",
+    match = { class = "flameshot" },
+    animation = "fade",
+    rounding = 0,
+    border_size = 0,
+    fullscreen_state = "0 0",
+    float = true,
+    pin = true,
+    move = { 0, 0 },
 })
 
 hl.window_rule({
-  windowid = "class:blueman-manager",
-  float = true,
-  size = { 800, 600 },
-  center = true,
+    name = "fcitx-rules",
+    match = { class = "^(org.fcitx.fcitx5-config-qt)$" },
+    float = true,
 })
 
 hl.window_rule({
-  windowid = "class:firefox",
-  title = "Picture-in-Picture",
-  float = true,
+    name = "pavucontrol-rules",
+    match = { class = "^(org.pulseaudio.pavucontrol)$" },
+    float = true,
+    size = { 800, 600 },
+    center = true,
 })
 
 hl.window_rule({
-  windowid = "class:google-chrome",
-  title = "Save File",
-  float = true,
+    name = "blueman-rules",
+    match = { class = "^(blueman-manager)$" },
+    float = true,
+    size = { 800, 600 },
+    center = true,
 })
 
--- RDP Passthrough Mode
-hl.bind(mod .. "_SHIFT, P", hl.dsp.submap("passthrough"))
-hl.submap("passthrough", {
-  bindings = {
-    { mod .. "_SHIFT, P", hl.dsp.submap("reset") },
-  }
+hl.window_rule({
+    name = "pip-rules",
+    match = { title = "^(Picture-in-Picture)$" },
+    float = true,
+    pin = true,
 })
+
+hl.window_rule({
+    name = "file-dialog-rules",
+    match = { title = "^(Save File|All Files)$" },
+    float = true,
+    center = true,
+})
+
+hl.window_rule({
+    name = "dropdown-terminal",
+    match = { class = "^(dropdown_terminal)$" },
+    float = true,
+    size = { "monitor_w * 0.6", "monitor_h * 0.5" },
+    center = true,
+    workspace = "special:dropdown",
+})
+
+-- Optional machine-specific settings. See docs/hyprland.local.lua.
+pcall(require, "./hyprland.local.lua")
